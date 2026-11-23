@@ -127,6 +127,11 @@ import {
   ProctorUploadJob,
   ProctorViolation,
 } from './database/entities/proctor.entities';
+import { DesktopAppsModule } from './desktop-apps/desktop-apps.module';
+import {
+  DesktopApp,
+  DesktopAppRelease,
+} from './database/entities/desktop-app.entity';
 @Module({
   imports: [
     ScheduleModule.forRoot(),
@@ -210,6 +215,8 @@ import {
         ProctorRecording,
         ProctorUploadJob,
         ProctorViolation,
+        DesktopApp,
+        DesktopAppRelease,
       ],
       synchronize: process.env.DB_SYNCHRONIZE === 'true',
     }),
@@ -223,6 +230,7 @@ import {
     StudentsModule,
     CertificatesModule,
     ProctorModule,
+    DesktopAppsModule,
     SafetyRecordsModule,
     ReportingActivationModule,
     PlanCalendarModule,

@@ -94,7 +94,14 @@ import { ProctorExam1759500000000 } from './migrations/0053-proctor-exam';
 import { KeepAttemptXpWhenQuestionDeleted1759600000000 } from './migrations/0054-keep-attempt-xp-when-question-deleted';
 import { AiOutOfScopeQuestions1759700000000 } from './migrations/0055-ai-out-of-scope-questions';
 import { AiChatManySessions1759800000000 } from './migrations/0056-ai-chat-many-sessions';
+import { AddUserUiMode1759900000000 } from './migrations/0057-add-user-ui-mode';
+import { ProctorStandardAttestationFields1760000000000 } from './migrations/0058-proctor-standard-attestation-fields';
+import { DesktopApps1760100000000 } from './migrations/0059-desktop-apps';
 import { AiOutOfScopeQuestion } from './entities/ai-out-of-scope-question.entity';
+import {
+  DesktopApp,
+  DesktopAppRelease,
+} from './entities/desktop-app.entity';
 import {
   ProctorAnswer,
   ProctorAttempt,
@@ -211,6 +218,8 @@ export const AppDataSource = new DataSource({
     ProctorUploadJob,
     ProctorViolation,
     AiOutOfScopeQuestion,
+    DesktopApp,
+    DesktopAppRelease,
   ],
   migrations: [
     Init1743074000000,
@@ -271,6 +280,9 @@ export const AppDataSource = new DataSource({
     KeepAttemptXpWhenQuestionDeleted1759600000000,
     AiOutOfScopeQuestions1759700000000,
     AiChatManySessions1759800000000,
+    AddUserUiMode1759900000000,
+    ProctorStandardAttestationFields1760000000000,
+    DesktopApps1760100000000,
   ],
   migrationsTableName: '_migrations',
   synchronize: false,
