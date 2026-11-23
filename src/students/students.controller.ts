@@ -155,6 +155,38 @@ export class StudentsController {
     });
   }
 
+  @Get(':id/xp-calendar')
+  @ApiOperation({
+    summary: 'Ball hisoboti kalendari — kunlik XP (reja / bonus)',
+  })
+  @ApiParam({ name: 'id', description: 'Employee ID' })
+  getXpCalendar(
+    @Req()
+    req: Request & {
+      user: { id: string; role: Role; organizationIds: string[] };
+    },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.studentsService.getXpCalendar(id, req.user);
+  }
+
+  @Get(':id/xp-calendar/:day')
+  @ApiOperation({
+    summary: 'Kunlik ball tafsiloti — savol, javob, XP',
+  })
+  @ApiParam({ name: 'id', description: 'Employee ID' })
+  @ApiParam({ name: 'day', description: 'YYYY-MM-DD (Toshkent)' })
+  getXpDayDetail(
+    @Req()
+    req: Request & {
+      user: { id: string; role: Role; organizationIds: string[] };
+    },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('day') day: string,
+  ) {
+    return this.studentsService.getXpDayDetail(id, day, req.user);
+  }
+
   @Get(':id/activity')
   @ApiOperation({ summary: '28 kunlik faollik heatmap' })
   @ApiParam({ name: 'id', description: 'Employee ID' })

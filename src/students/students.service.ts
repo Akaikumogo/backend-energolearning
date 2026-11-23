@@ -9,6 +9,7 @@ import { REPORTING_ROLES, Role, isOrgScopedAdminRole } from '../common/enums/rol
 import {
   listTashkentDays,
   parseTashkentRange,
+  tashkentDayBounds,
   tashkentToday,
 } from '../common/utils/tashkent-time.util';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -566,6 +567,247 @@ export class StudentsService {
       totalXp: xpAnswers * 10,
       correctAnswers: onlyCorrect ? total : data.filter((d) => d.isCorrect).length,
     };
+  }
+
+  /**
+   * Ball hisoboti kalendari: har kun necha XP (counts_for_xp), reja/bonus.
+   * Faqat ball olgan kunlar + oralig‘idagi bo‘sh kunlar grid uchun.
+   */
+  async getXpCalendar(
+    studentId: string,
+    requestingUser: { id: string; role: Role; organizationIds: string[] },
+  ) {
+    const access = await this.assertEmployeeAccess(studentId, requestingUser);
+    if (!access) {
+      return { days: [], totalXp: 0, from: null, to: null };
+    }
+    const { orgIds } = access;
+
+    const params: unknown[] = [studentId];
+    let orgFilter = '';
+    if (orgIds?.length) {
+      params.push(orgIds);
+      orgFilter = `AND a.organization_id = ANY($${params.length}::uuid[])`;
+    }
+
+    const rows = await this.attemptRepo.query(
+      `
+      WITH daily AS (
+        SELECT
+          ((a.answered_at AT TIME ZONE 'Asia/Tashkent')::date) AS day,
+          COUNT(*)::int AS total_attempts,
+          COUNT(*) FILTER (WHERE a.is_correct)::int AS correct_answers,
+          COUNT(*) FILTER (WHERE NOT a.is_correct)::int AS wrong_answers,
+          COUNT(*) FILTER (WHERE a.counts_for_xp)::int AS xp_answers
+        FROM user_question_attempts a
+        WHERE a.user_id = $1
+          ${orgFilter}
+        GROUP BY 1
+        HAVING COUNT(*) FILTER (WHERE a.counts_for_xp) > 0
+      )
+      SELECT
+        d.day::text AS date,
+        d.total_attempts AS "totalAttempts",
+        d.correct_answers AS "correctAnswers",
+        d.wrong_answers AS "wrongAnswers",
+        d.xp_answers AS "xpAnswers",
+        (d.xp_answers * 10)::int AS xp,
+        CASE
+          WHEN effective_daily_goal($1::uuid, d.day) = 0 THEN 'BONUS'
+          ELSE 'PLAN'
+        END AS kind
+      FROM daily d
+      ORDER BY d.day ASC
+    `,
+      params,
+    );
+
+    const days = (rows as any[]).map((r) => ({
+      date: String(r.date).slice(0, 10),
+      xp: Number(r.xp) || 0,
+      xpAnswers: Number(r.xpAnswers) || 0,
+      correctAnswers: Number(r.correctAnswers) || 0,
+      wrongAnswers: Number(r.wrongAnswers) || 0,
+      totalAttempts: Number(r.totalAttempts) || 0,
+      kind: (r.kind as 'PLAN' | 'BONUS' | null) ?? null,
+    }));
+
+    return {
+      days,
+      totalXp: days.reduce((s, d) => s + d.xp, 0),
+      from: days[0]?.date ?? null,
+      to: days[days.length - 1]?.date ?? null,
+    };
+  }
+
+  /** Bitta kun: qaysi savolga qanday javob, necha ball. */
+  async getXpDayDetail(
+    studentId: string,
+    day: string,
+    requestingUser: { id: string; role: Role; organizationIds: string[] },
+  ) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      return { day, xp: 0, kind: null, attempts: [] };
+    }
+    const access = await this.assertEmployeeAccess(studentId, requestingUser);
+    if (!access) {
+      return { day, xp: 0, kind: null, attempts: [] };
+    }
+    const { orgIds } = access;
+    const { from, to } = tashkentDayBounds(day);
+
+    const qb = this.attemptRepo
+      .createQueryBuilder('a')
+      .innerJoin('a.question', 'q')
+      .leftJoin('q.level', 'l')
+      .leftJoin('q.theory', 't')
+      .leftJoin('a.selectedOption', 'sel')
+      .where('a.user_id = :userId', { userId: studentId })
+      .andWhere('a.answered_at >= :from AND a.answered_at < :to', { from, to });
+
+    if (orgIds?.length) {
+      qb.andWhere('a.organization_id IN (:...orgIds)', { orgIds });
+    }
+
+    const rows = await qb
+      .select([
+        'a.id AS "id"',
+        'a.is_correct AS "isCorrect"',
+        'a.counts_for_xp AS "countsForXp"',
+        'a.attempt_source AS "attemptSource"',
+        'a.answered_at AS "answeredAt"',
+        'q.id AS "questionId"',
+        'q.prompt AS "prompt"',
+        'q.type AS "questionType"',
+        'l.title AS "levelTitle"',
+        't.title AS "theoryTitle"',
+        'sel.id AS "selectedOptionId"',
+        'sel.option_text AS "selectedOptionText"',
+      ])
+      .addSelect(
+        `(SELECT o.option_text FROM question_options o WHERE o.question_id = q.id AND o.is_correct = true ORDER BY o.id ASC LIMIT 1)`,
+        'correctOptionText',
+      )
+      .orderBy('a.answered_at', 'ASC')
+      .getRawMany<{
+        id: string;
+        isCorrect: boolean;
+        countsForXp: boolean;
+        attemptSource: string | null;
+        answeredAt: Date | string;
+        questionId: string;
+        prompt: string;
+        questionType: string | null;
+        levelTitle: string | null;
+        theoryTitle: string | null;
+        selectedOptionId: string | null;
+        selectedOptionText: string | null;
+        correctOptionText: string | null;
+      }>();
+
+    const attempts = rows.map((r) => {
+      const countsForXp = Boolean(r.countsForXp);
+      return {
+        id: r.id,
+        questionId: r.questionId,
+        prompt: r.prompt ?? '',
+        questionType: r.questionType ?? null,
+        levelTitle: r.levelTitle ?? '—',
+        theoryTitle: r.theoryTitle ?? '—',
+        isCorrect: Boolean(r.isCorrect),
+        countsForXp,
+        attemptSource: r.attemptSource ?? null,
+        xpEarned: countsForXp ? 10 : 0,
+        selectedOptionId: r.selectedOptionId ?? null,
+        selectedOptionText: r.selectedOptionText ?? null,
+        correctOptionText: r.correctOptionText ?? null,
+        answeredAt:
+          r.answeredAt instanceof Date
+            ? r.answeredAt.toISOString()
+            : new Date(r.answeredAt).toISOString(),
+      };
+    });
+
+    const xpAnswers = attempts.filter((a) => a.xpEarned > 0).length;
+    const xp = xpAnswers * 10;
+    const correctAnswers = attempts.filter((a) => a.isCorrect).length;
+    const wrongAnswers = attempts.filter((a) => !a.isCorrect).length;
+    const zeroXpCorrect = attempts.filter(
+      (a) => a.isCorrect && a.xpEarned === 0,
+    ).length;
+
+    const goalRow = await this.attemptRepo.query(
+      `SELECT effective_daily_goal($1::uuid, $2::date) AS goal`,
+      [studentId, day],
+    );
+    const goal = Number(goalRow?.[0]?.goal);
+    const isBonus = goal === 0;
+    const kind: 'PLAN' | 'BONUS' | null = xp > 0 ? (isBonus ? 'BONUS' : 'PLAN') : null;
+    const dailyCap = isBonus ? 10 : Math.max(0, goal);
+    const maxXp = dailyCap * 10;
+
+    let fact: string;
+    if (xpAnswers === 0) {
+      fact = 'Bu kunda reytingga qo‘shilgan ball yo‘q.';
+    } else if (isBonus) {
+      fact =
+        `Dam olish bonusi: ${xpAnswers} ta to‘g‘ri javob × 10 = ${xp} ball` +
+        (xpAnswers < 10
+          ? ` (maksimum 100; ${10 - xpAnswers} tasi yetmagan yoki to‘xtagan).`
+          : ' (maksimum to‘liq).');
+    } else {
+      fact =
+        `Kunlik reja: ${xpAnswers} ta hisoblangan to‘g‘ri × 10 = ${xp} ball` +
+        ` (kunlik norma ${goal}, maksimum ${maxXp})` +
+        (zeroXpCorrect > 0
+          ? `. ${zeroXpCorrect} ta to‘g‘ri javob ball bermagan (takror yoki norma to‘lgan).`
+          : xpAnswers < goal
+            ? `. Normaga ${goal - xpAnswers} ta yetmagan.`
+            : '.');
+    }
+
+    return {
+      day,
+      xp,
+      kind,
+      goal: isBonus ? 0 : goal,
+      dailyCap,
+      maxXp,
+      xpAnswers,
+      correctAnswers,
+      wrongAnswers,
+      zeroXpCorrect,
+      formula: `${xpAnswers} × 10 = ${xp}`,
+      fact,
+      attempts,
+    };
+  }
+
+  private async assertEmployeeAccess(
+    studentId: string,
+    requestingUser: { id: string; role: Role; organizationIds: string[] },
+  ): Promise<{ orgIds?: string[] } | null> {
+    const user = await this.userRepo.findOne({
+      where: { id: studentId, role: In([...REPORTING_ROLES]) },
+      relations: ['organizations', 'organizations.organization'],
+    });
+    if (!user || !user.energoId) {
+      throw new NotFoundException('Xodim topilmadi');
+    }
+
+    const orgIds =
+      requestingUser.role === Role.MODERATOR
+        ? await this.organizationsService.resolveModeratorScope(
+            requestingUser.organizationIds,
+          )
+        : undefined;
+    if (isOrgScopedAdminRole(requestingUser.role) && orgIds && orgIds.length) {
+      const allowed = (user.organizations ?? []).some((uo) =>
+        orgIds.includes(uo.organization?.id ?? ''),
+      );
+      if (!allowed) return null;
+    }
+    return { orgIds };
   }
 
   async getActivity(

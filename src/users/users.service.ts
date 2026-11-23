@@ -24,6 +24,10 @@ import {
   splitSearchTokens,
   variantsForSearchToken,
 } from '../common/utils/latinize-search.util';
+import {
+  isChiefAccountantPost,
+  isChiefEngineerPost,
+} from '../common/utils/staff-position.util';
 
 export type EnergoIdentityUser = {
   energoUserId: string;
@@ -555,6 +559,13 @@ export class UsersService {
       );
     }
 
+    const post = await this.getNesPost(user.id);
+    if (!isChiefEngineerPost(post)) {
+      throw new BadRequestException(
+        'Faqat filial bosh muhandisi (главный инженер) tasdiqlovchi qilinadi',
+      );
+    }
+
     const org = await this.orgRepo.findOne({
       where: { id: dto.organizationId },
     });
@@ -615,6 +626,13 @@ export class UsersService {
     if (!dto.organizationId) {
       throw new BadRequestException(
         'Hisob bo‘limi uchun filial (organizationId) majburiy',
+      );
+    }
+
+    const post = await this.getNesPost(user.id);
+    if (!isChiefAccountantPost(post)) {
+      throw new BadRequestException(
+        'Faqat filial bosh buxgalteri / bosh hisobchisi hisob bo‘limiga tayinlanadi',
       );
     }
 
@@ -842,6 +860,7 @@ export class UsersService {
     const updates: Partial<User> = {};
     if (dto.firstName !== undefined) updates.firstName = dto.firstName;
     if (dto.lastName !== undefined) updates.lastName = dto.lastName;
+    if (dto.uiMode !== undefined) updates.uiMode = dto.uiMode;
 
     if (Object.keys(updates).length > 0) {
       await this.usersRepo.update(userId, updates);
@@ -1006,6 +1025,18 @@ export class UsersService {
       message.includes('organizations_name_key') ||
       message.includes('duplicate key')
     );
+  }
+
+  private async getNesPost(userId: string): Promise<string | null> {
+    try {
+      const rows = await this.dataSource.query<Array<{ post: string | null }>>(
+        `SELECT post FROM nes_employees WHERE user_id = $1::uuid LIMIT 1`,
+        [userId],
+      );
+      return rows[0]?.post ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private async restoreEmployeeHomeOrganization(userId: string): Promise<void> {
