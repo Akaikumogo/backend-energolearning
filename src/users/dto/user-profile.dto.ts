@@ -71,4 +71,12 @@ export class UserProfileDto {
     description: 'Admin panelga kirish huquqi (moderator/direktor/buxgalter/superadmin)',
   })
   adminAccess?: boolean;
+
+  @ApiProperty({
+    required: false,
+    enum: ['classic', 'hero'],
+    default: 'classic',
+    description: 'Admin panel UI mode: classic yoki hero (HeroUI)',
+  })
+  uiMode?: 'classic' | 'hero';
 }

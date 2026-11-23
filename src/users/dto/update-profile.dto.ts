@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional({ example: 'Sardor' })
@@ -13,4 +13,13 @@ export class UpdateProfileDto {
   @IsString()
   @MinLength(1)
   lastName?: string;
+
+  @ApiPropertyOptional({
+    enum: ['classic', 'hero'],
+    example: 'classic',
+    description: 'Admin panel UI mode',
+  })
+  @IsOptional()
+  @IsIn(['classic', 'hero'])
+  uiMode?: 'classic' | 'hero';
 }

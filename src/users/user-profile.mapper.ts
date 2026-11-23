@@ -55,5 +55,6 @@ export function mapUserToProfile(
     post: nes?.post || null,
     mustChangePassword: user.mustChangePassword ?? false,
     energoId: user.energoId ?? null,
+    uiMode: user.uiMode === 'hero' ? 'hero' : 'classic',
   };
 }

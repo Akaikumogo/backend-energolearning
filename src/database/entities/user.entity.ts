@@ -82,6 +82,14 @@ export class User {
   })
   avatarHasFace: boolean;
 
+  /** Admin panel UI: classic (eski) | hero (HeroUI greenfield). Default classic. */
+  @Column({
+    type: 'text',
+    name: 'ui_mode',
+    default: 'classic',
+  })
+  uiMode: 'classic' | 'hero';
+
   @OneToMany(() => UserOrganization, (uo) => uo.user)
   organizations: UserOrganization[];
 
