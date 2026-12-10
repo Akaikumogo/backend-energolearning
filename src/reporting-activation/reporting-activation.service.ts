@@ -87,6 +87,8 @@ export class ReportingActivationService {
         );
     }
 
+    // History bo‘lmasa joriy flagga qaytamiz (true emas) —
+    // aks holda lavozim/kaskad OFF qilingan xodimlar KPI maxrajida qoladi.
     const asOfKey = `${p}AsOf`;
     return qb
       .andWhere(
@@ -98,7 +100,7 @@ export class ReportingActivationService {
             AND (h.changed_at AT TIME ZONE 'Asia/Tashkent')::date <= CAST(:${asOfKey} AS date)
           ORDER BY h.changed_at DESC
           LIMIT 1
-        ), true) = true`,
+        ), ${org}.reportActive) = true`,
         { [asOfKey]: asOf },
       )
       .andWhere(
@@ -110,7 +112,7 @@ export class ReportingActivationService {
             AND (h.changed_at AT TIME ZONE 'Asia/Tashkent')::date <= CAST(:${asOfKey} AS date)
           ORDER BY h.changed_at DESC
           LIMIT 1
-        ), true) = true`,
+        ), ${u}.reportActive) = true`,
       )
       .andWhere(
         `COALESCE((
@@ -128,7 +130,18 @@ export class ReportingActivationService {
             AND (h.changed_at AT TIME ZONE 'Asia/Tashkent')::date <= CAST(:${asOfKey} AS date)
           ORDER BY h.changed_at DESC
           LIMIT 1
-        ), true) = true`,
+        ), COALESCE((
+          SELECT ods.is_active
+          FROM organization_division_settings ods
+          WHERE ods.organization_id = ${org}.id
+            AND ods.division_name = COALESCE((
+              SELECT TRIM(ne.division)
+              FROM nes_employees ne
+              WHERE ne.user_id = ${u}.id
+                AND ne.organization_id = ${org}.id
+              LIMIT 1
+            ), '')
+        ), true)) = true`,
       );
   }
 
@@ -419,6 +432,18 @@ export class ReportingActivationService {
          RETURNING id`,
         [organizationId, divisionName, postName, isActive],
       );
+    }
+
+    // Analitika asOfDate history orqali filtrlaydi — lavozim OFF ham employee history yozishi shart
+    for (const row of updatedUsers) {
+      const uid = row?.id;
+      if (!uid) continue;
+      await this.appendHistory({
+        scopeType: 'employee',
+        userId: uid,
+        isActive,
+        changedByUserId,
+      });
     }
 
     return {
